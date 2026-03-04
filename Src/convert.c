@@ -4,6 +4,9 @@
 #include "ringbuff.h"
 #include "manchester.h"
 
+#define TR_GPIO   (GPIOB)
+#define TR_PIN    (LL_GPIO_PIN_5)
+
 //USART1 GPIOs
 #define RX1_GPIO  (GPIOA)
 #define RX1_PIN   (LL_GPIO_PIN_13)
@@ -22,13 +25,24 @@
 #define TX2_AF    (LL_GPIO_AF_4)
 #define BAUDRATE2 (250000)
 
+#define MAX485_RXMODE()   LL_GPIO_ResetOutputPin(TR_GPIO, TR_PIN)
+#define MAX485_TXMODE()   LL_GPIO_SetOutputPin(TR_GPIO, TR_PIN)
+#define MAX485_ISTXMODE() LL_GPIO_IsOutputPinSet(TR_GPIO, TR_PIN)
+
 RingBuff rb_dec; //已解码
 RingBuff rb_enc; //待译码
 
 static void USART1Init()
 {
   LL_IOP_GRP1_EnableClock(LL_IOP_GRP1_PERIPH_GPIOA);
+  LL_IOP_GRP1_EnableClock(LL_IOP_GRP1_PERIPH_GPIOB);
   LL_APB1_GRP2_EnableClock(LL_APB1_GRP2_PERIPH_USART1);
+
+  MAX485_RXMODE(); //先设置电平，防止毛刺
+  LL_GPIO_SetPinMode(TR_GPIO, TR_PIN, LL_GPIO_MODE_OUTPUT);
+  LL_GPIO_SetPinSpeed(TR_GPIO, TR_PIN, LL_GPIO_SPEED_FREQ_HIGH);
+  LL_GPIO_SetPinOutputType(TR_GPIO, TR_PIN, LL_GPIO_OUTPUT_PUSHPULL);
+  LL_GPIO_SetPinPull(TR_GPIO, TR_PIN, LL_GPIO_PULL_NO);
 
   LL_GPIO_SetPinMode(RX1_GPIO, RX1_PIN, LL_GPIO_MODE_ALTERNATE);
   LL_GPIO_SetAFPin_8_15(RX1_GPIO, RX1_PIN, RX1_AF);
@@ -46,9 +60,10 @@ static void USART1Init()
   LL_USART_SetOverSampling(USART1, LL_USART_OVERSAMPLING_16);
   USART1->BRR = (SystemCoreClock + BAUDRATE1/2)/BAUDRATE1;
   LL_USART_ConfigAsyncMode(USART1);
-  LL_USART_EnableIT_RXNE(USART1);
+  //LL_USART_EnableIT_RXNE(USART1);
   LL_USART_Enable(USART1);
   NVIC_SetPriority(USART1_IRQn, 0);
+  LL_USART_EnableIT_TC(USART1);
   NVIC_EnableIRQ(USART1_IRQn);
 }
 
@@ -93,25 +108,22 @@ int RX1tmp = -1;
 void USART1_IRQHandler(void)
 {
   uint8_t data;
-  if(LL_USART_IsActiveFlag_RXNE(USART1)){
-    data = LL_USART_ReceiveData8(USART2);
-    if(RX1tmp == -1){
+  //去掉此处解码注释或打开USART1 RXNE中断会使发送数据不完整
+  /*if(LL_USART_IsActiveFlag_RXNE(USART1)){
+    data = LL_USART_ReceiveData8(USART1);
+    if(RX1tmp < 0){
       RX1tmp = data;
     }else{
       uint16_t comb = (RX1tmp | (data<<8));
       int dec = Manchester_decode_byte(comb);
-      if(dec > 0){
-	if(LL_USART_IsEnabledIT_TXE(USART2)){
-	  ringPut(&rb_dec, dec);
-	}else{
-          LL_USART_TransmitData8(USART2, dec);
-	  LL_USART_EnableIT_TXE(USART2);
-	}
+      if(dec >= 0){
+	ringPut(&rb_dec, dec);
+	LL_USART_EnableIT_TXE(USART2);
       }
       RX1tmp = -1;
     }
-  }
-  if(LL_USART_IsActiveFlag_TXE(USART1)){
+  }*/
+  if(LL_USART_IsActiveFlag_TXE(USART1) && LL_USART_IsEnabledIT_TXE(USART1)){
     if(TX1tmp >= 0){
       LL_USART_TransmitData8(USART1, TX1tmp);
       TX1tmp = -1;
@@ -119,12 +131,17 @@ void USART1_IRQHandler(void)
       int data_g = ringGet(&rb_enc);
       if(data_g >= 0){
         uint16_t encoded = Manchester_encode_byte(data_g);
+        MAX485_TXMODE();
 	LL_USART_TransmitData8(USART1, encoded&0xff);
 	TX1tmp = (encoded>>8);
       }else{
 	LL_USART_DisableIT_TXE(USART1);
       }
     }
+  }
+  if(LL_USART_IsActiveFlag_TC(USART1)){
+    LL_USART_ClearFlag_TC(USART1);
+    MAX485_RXMODE();
   }
 }
 
@@ -133,16 +150,10 @@ void USART2_IRQHandler(void)
   uint8_t data;
   if(LL_USART_IsActiveFlag_RXNE(USART2)){
     data = LL_USART_ReceiveData8(USART2);
-    if(LL_USART_IsEnabledIT_TXE(USART1)){
-      ringPut(&rb_enc, data);
-    }else{
-      uint16_t encoded = Manchester_encode_byte(data);
-      LL_USART_TransmitData8(USART1, encoded&0xff);
-      TX1tmp = (encoded>>8);
-      LL_USART_EnableIT_TXE(USART1);
-    }
+    ringPut(&rb_enc, data);
+    LL_USART_EnableIT_TXE(USART1);
   }
-  if(LL_USART_IsActiveFlag_TXE(USART2)){
+  if(LL_USART_IsActiveFlag_TXE(USART2) && LL_USART_IsEnabledIT_TXE(USART2)){
     int data_g = ringGet(&rb_dec);
     if(data_g >= 0){
       LL_USART_TransmitData8(USART2, data_g);
@@ -150,10 +161,4 @@ void USART2_IRQHandler(void)
       LL_USART_DisableIT_TXE(USART2);
     }
   }
-  /*if(LL_USART_IsActiveFlag_RXNE(USART2)){
-    data = LL_USART_ReceiveData8(USART2);
-    if(LL_USART_IsActiveFlag_TXE(USART1)){
-      LL_USART_TransmitData8(USART1, data);
-    }
-  }*/
 }
