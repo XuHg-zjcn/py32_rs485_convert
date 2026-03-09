@@ -60,10 +60,11 @@ static void USART1Init()
   LL_USART_SetOverSampling(USART1, LL_USART_OVERSAMPLING_16);
   USART1->BRR = (SystemCoreClock + BAUDRATE1/2)/BAUDRATE1;
   LL_USART_ConfigAsyncMode(USART1);
-  //LL_USART_EnableIT_RXNE(USART1);
+  LL_USART_EnableIT_RXNE(USART1);
+  LL_USART_EnableIT_TC(USART1);
+  LL_USART_EnableIT_IDLE(USART1);
   LL_USART_Enable(USART1);
   NVIC_SetPriority(USART1_IRQn, 0);
-  LL_USART_EnableIT_TC(USART1);
   NVIC_EnableIRQ(USART1_IRQn);
 }
 
@@ -108,8 +109,7 @@ int RX1tmp = -1;
 void USART1_IRQHandler(void)
 {
   uint8_t data;
-  //去掉此处解码注释或打开USART1 RXNE中断会使发送数据不完整
-  /*if(LL_USART_IsActiveFlag_RXNE(USART1)){
+  if(LL_USART_IsActiveFlag_RXNE(USART1)){
     data = LL_USART_ReceiveData8(USART1);
     if(RX1tmp < 0){
       RX1tmp = data;
@@ -122,7 +122,7 @@ void USART1_IRQHandler(void)
       }
       RX1tmp = -1;
     }
-  }*/
+  }
   if(LL_USART_IsActiveFlag_TXE(USART1) && LL_USART_IsEnabledIT_TXE(USART1)){
     if(TX1tmp >= 0){
       LL_USART_TransmitData8(USART1, TX1tmp);
@@ -141,7 +141,13 @@ void USART1_IRQHandler(void)
   }
   if(LL_USART_IsActiveFlag_TC(USART1)){
     LL_USART_ClearFlag_TC(USART1);
-    MAX485_RXMODE();
+    if(LL_USART_IsActiveFlag_IDLE(USART2)){ //USART2接收空闲状态，不再接收新字节
+      MAX485_RXMODE();
+    }
+  }
+  if(LL_USART_IsActiveFlag_IDLE(USART1)){ //USART1接收空闲状态
+    LL_USART_ClearFlag_IDLE(USART1);
+    RX1tmp = -1; //清除接收的单个字节
   }
 }
 
