@@ -114,9 +114,8 @@ void USART1_IRQHandler(void)
     if(RX1tmp < 0){
       RX1tmp = data;
     }else{
-      uint16_t comb = (RX1tmp | (data<<8));
-      int dec = Manchester_decode_byte(comb);
-      if(dec >= 0){
+      if(MANCHESTER_ISOK(RX1tmp, data)){
+	uint8_t dec = MANCHESTER_DEC(RX1tmp, data);
 	ringPut(&rb_dec, dec);
 	LL_USART_EnableIT_TXE(USART2);
       }
@@ -130,10 +129,10 @@ void USART1_IRQHandler(void)
     }else{
       int data_g = ringGet(&rb_enc);
       if(data_g >= 0){
-        uint16_t encoded = Manchester_encode_byte(data_g);
         MAX485_TXMODE();
-	LL_USART_TransmitData8(USART1, encoded&0xff);
-	TX1tmp = (encoded>>8);
+	uint8_t enc_l = MANCHESTER_ENC_L(data_g);
+	LL_USART_TransmitData8(USART1, enc_l);
+	TX1tmp = MANCHESTER_ENC_H(data_g);
       }else{
 	LL_USART_DisableIT_TXE(USART1);
       }
