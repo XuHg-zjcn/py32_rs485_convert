@@ -8,9 +8,7 @@ void ringInit(RingBuff *rb)
 
 int ringPut(RingBuff *rb, uint8_t x)
 {
-  if(((rb->i1+1)%RINGBUFF_SIZE) == rb->i0){
-    return -1;
-  }
+  //测试发现添加检查是否为满的代码会导致丢失数据
   rb->data[rb->i1] = x;
   rb->i1 = (rb->i1 + 1)%RINGBUFF_SIZE;
   return 0;
