@@ -122,7 +122,7 @@ void USART1_IRQHandler(void)
       RX1tmp = -1;
     }
   }
-  if(LL_USART_IsActiveFlag_TXE(USART1) && LL_USART_IsEnabledIT_TXE(USART1)){
+  if(LL_USART_IsEnabledIT_TXE(USART1) && LL_USART_IsActiveFlag_TXE(USART1)){
     if(TX1tmp >= 0){
       LL_USART_TransmitData8(USART1, TX1tmp);
       TX1tmp = -1;
@@ -158,7 +158,7 @@ void USART2_IRQHandler(void)
     ringPut(&rb_enc, data);
     LL_USART_EnableIT_TXE(USART1);
   }
-  if(LL_USART_IsActiveFlag_TXE(USART2) && LL_USART_IsEnabledIT_TXE(USART2)){
+  if(LL_USART_IsEnabledIT_TXE(USART2) && LL_USART_IsActiveFlag_TXE(USART2)){
     int data_g = ringGet(&rb_dec);
     if(data_g >= 0){
       LL_USART_TransmitData8(USART2, data_g);
