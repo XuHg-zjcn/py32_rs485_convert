@@ -49,7 +49,6 @@ uint16_t Manchester_encode_byte(uint8_t byte)
 
 int Manchester_decode_byte(uint16_t indata)
 {
-  uint8_t byte = 0;
   if(((indata ^ (indata>>1))&0x5555) != 0x5555){
     return -1;
   }
